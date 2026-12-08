@@ -1,0 +1,28 @@
+{
+ "workflow": "inspect.yml",
+ "run_id": "48161058363",
+ "inputs": {
+  "label": "PR 1914 zoo first=t12 KivyMD M-clean pixel_5 API 30 from matrix run 48151238155",
+  "apk_url": "",
+  "artifact_run": "48151238155",
+  "artifact_name": "build-16-zC_t12-a1",
+  "repo": "",
+  "ref": "HEAD",
+  "app": "",
+  "archs": "",
+  "extra": "",
+  "app_config": "",
+  "static_only": "false",
+  "api_level": "30",
+  "profile": "pixel_5",
+  "taps": "540,300,20;540,1872,5;756,1287,6;540,1872,5;756,1287,6",
+  "launch_wait": "45",
+  "cache": "off",
+  "image": "",
+  "fail_on_death": "false",
+  "patches": "",
+  "buildozer_patches": "",
+  "sidecar": "",
+  "adb_reverse": ""
+ }
+}
