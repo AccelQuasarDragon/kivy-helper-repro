@@ -421,6 +421,12 @@ def main():
               and f'\n| {cp.md(own)} · [how to recreate](#recreate-run-101) | 1 |' in m)
         check('no spec settings: derived from recreate', 'artifact build\\-7\\-T9\\-a1 of run 12345678901 · device redfin API 30 · [how to recreate](#recreate-run-202)' in m)
         check('recreate section unchanged by spec settings', 'gh workflow run devicelab.yml' in m and '"artifact_run": "12345678901"' in m)
+    # buildozer_patches shown in Settings like patches (basename only), and absent when empty
+    st = cp.settings_text({'workflow': 'inspect.yml', 'inputs': {'patches': 'patches/a/x.diff',
+                           'buildozer_patches': 'patches/buildozer/prerelease_build_tools.diff', 'cache': 'off'}})
+    check('settings: buildozer_patches shown after patches', 'patches x.diff · buildozer_patches prerelease_build_tools.diff · cache off' in st, st)
+    st = cp.settings_text({'workflow': 'inspect.yml', 'inputs': {'buildozer_patches': '', 'cache': 'off'}})
+    check('settings: empty buildozer_patches not shown', 'buildozer_patches' not in st, st)
 
     raises('unknown recreate workflow refused', lambda: cp.validate(base_spec(runs=[dict(dl, workflow='evil.yml')])), 'workflow')
 

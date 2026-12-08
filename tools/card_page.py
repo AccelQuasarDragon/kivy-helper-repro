@@ -673,6 +673,8 @@ def settings_text(r: dict) -> str:
         parts.append(f'device {i.get("device") or form["device"]} API {i.get("version") or form.get("version", "")}'.rstrip())
     if i.get('patches'):
         parts.append('patches ' + ', '.join(os.path.basename(p.strip()) for p in i['patches'].split(';') if p.strip()))
+    if i.get('buildozer_patches'):
+        parts.append('buildozer_patches ' + ', '.join(os.path.basename(p.strip()) for p in i['buildozer_patches'].split(';') if p.strip()))
     if 'cache' in form or not form:  # only a workflow that has a cache input (devicelab.yml has none)
         parts.append(f'cache {i.get("cache") or "off"}')
     return short(' · '.join(parts), SETTINGS_MAX)

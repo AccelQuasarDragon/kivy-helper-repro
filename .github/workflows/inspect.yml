@@ -71,6 +71,9 @@ on:
       patches:
         description: 'Build only: diffs of THIS repo applied to the source before the build, ; separated (patches/<...>.diff)'
         default: ''
+      buildozer_patches:
+        description: 'Build only: diffs of THIS repo applied to the buildozer in the image, ; separated (e.g. patches/buildozer/prerelease_build_tools.diff: needed for cold builds while buildozer picks pre-release build-tools)'
+        default: ''
       sidecar:
         description: 'Fake device script started on the runner before the app (tools/fakes/<name>.py); log = sidecar.log'
         default: ''
@@ -114,6 +117,7 @@ jobs:
           TAPS: ${{ inputs.taps }}
           STATIC_ONLY: ${{ inputs.static_only }}
           PATCHES: ${{ inputs.patches }}
+          BUILDOZER_PATCHES: ${{ inputs.buildozer_patches }}
           SIDECAR: ${{ inputs.sidecar }}
           ADB_REVERSE: ${{ inputs.adb_reverse }}
         run: |
@@ -130,6 +134,13 @@ jobs:
             [ -n "$p" ] || continue
             case "$p" in *..*) fail "patches: no .. in a path: $p";; esac
             [[ "$p" =~ ^patches/[A-Za-z0-9._/-]+\.diff$ ]] || fail "patches: each path must be patches/<name>.diff: $p"
+          done
+          IFS=';' read -r -a bzlist <<< "$BUILDOZER_PATCHES"
+          for p in "${bzlist[@]}"; do
+            p="${p//[[:space:]]/}"
+            [ -n "$p" ] || continue
+            case "$p" in *..*) fail "buildozer_patches: no .. in a path: $p";; esac
+            [[ "$p" =~ ^patches/[A-Za-z0-9._/-]+\.diff$ ]] || fail "buildozer_patches: each path must be patches/<name>.diff: $p"
           done
           [ -z "$SIDECAR" ] || [[ "$SIDECAR" =~ ^tools/fakes/[A-Za-z0-9._-]+\.py$ ]] || fail 'sidecar must be tools/fakes/<name>.py'
           IFS=';' read -r -a ports <<< "$ADB_REVERSE"
@@ -151,7 +162,7 @@ jobs:
           if [ "$source" != build ]; then
             # build inputs would be silently ignored: refuse them instead
             set_build=''
-            for v in REPO APP ARCHS EXTRA APP_CONFIG PATCHES; do [ -z "${!v}" ] || set_build="$set_build ${v,,}"; done
+            for v in REPO APP ARCHS EXTRA APP_CONFIG PATCHES BUILDOZER_PATCHES; do [ -z "${!v}" ] || set_build="$set_build ${v,,}"; done
             [ "$REF" = 'HEAD' ] || [ -z "$REF" ] || set_build="$set_build ref"
             # no build = no image and no cache: a non-default value would be claimed in the run name / summary
             [ -z "$IMAGE" ] || set_build="$set_build image"
@@ -178,6 +189,7 @@ jobs:
       extra: ${{ inputs.extra }}
       app_config: ${{ inputs.app_config }}
       patches: ${{ inputs.patches }}
+      buildozer_patches: ${{ inputs.buildozer_patches }}
       cache: ${{ inputs.cache }}
       apk_cache: ${{ inputs.cache != 'off' }}
 
@@ -262,6 +274,7 @@ jobs:
       LAUNCH_WAIT: ${{ inputs.launch_wait }}
       CACHE: ${{ inputs.cache }}
       PATCHES: ${{ inputs.patches }}
+      BUILDOZER_PATCHES: ${{ inputs.buildozer_patches }}
       SIDECAR: ${{ inputs.sidecar }}
       ADB_REVERSE: ${{ inputs.adb_reverse }}
       APK_HIT: ${{ needs.build.outputs.apk_hit || 'n/a' }}
@@ -460,7 +473,7 @@ jobs:
             echo "- $verdict"
             echo "- cache input: \`$CACHE\`; per cache: $CACHES"
             echo "- inputs: static_only \`$STATIC_ONLY\`, api_level \`$API_LEVEL\`, profile \`$PROFILE\`, launch_wait \`$LAUNCH_WAIT\`, taps \`$TAPS\`"
-            echo "- patches \`${PATCHES:-none}\` (sha256 of each: the build job summary), sidecar \`${SIDECAR:-none}\`, adb_reverse \`${ADB_REVERSE:-none}\`"
+            echo "- patches \`${PATCHES:-none}\`, buildozer_patches \`${BUILDOZER_PATCHES:-none}\` (sha256 of each: the build job summary), sidecar \`${SIDECAR:-none}\`, adb_reverse \`${ADB_REVERSE:-none}\`"
             echo '### static facts'
             echo "- package \`$PKG\`, targetSdk \`$TARGET_SDK\`, minSdk \`$MIN_SDK\`, ABIs \`$ABIS\`"
             if [ "${TARGET_SDK:-0}" -ge 35 ] 2>/dev/null; then
@@ -590,6 +603,7 @@ jobs:
           I_IMAGE: ${{ inputs.image }}
           I_FAIL_ON_DEATH: ${{ inputs.fail_on_death }}
           I_PATCHES: ${{ inputs.patches }}
+          I_BUILDOZER_PATCHES: ${{ inputs.buildozer_patches }}
           I_SIDECAR: ${{ inputs.sidecar }}
           I_ADB_REVERSE: ${{ inputs.adb_reverse }}
           RUN_ID: ${{ github.run_id }}
@@ -598,7 +612,7 @@ jobs:
           import json, os
           keys = ['label', 'apk_url', 'artifact_run', 'artifact_name', 'repo', 'ref', 'app', 'archs', 'extra',
                   'app_config', 'static_only', 'api_level', 'profile', 'taps', 'launch_wait', 'cache', 'image',
-                  'fail_on_death', 'patches', 'sidecar', 'adb_reverse']
+                  'fail_on_death', 'patches', 'buildozer_patches', 'sidecar', 'adb_reverse']
           rec = {'workflow': 'inspect.yml', 'run_id': os.environ['RUN_ID'],
                  'inputs': {k: os.environ.get('I_' + k.upper(), '') for k in keys}}
           with open('pub/inputs.json', 'w', encoding='utf-8') as f:

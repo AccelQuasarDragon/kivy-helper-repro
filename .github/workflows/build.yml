@@ -494,6 +494,10 @@ jobs:
             [ -n "$line" ] || line=$(grep -n 'Traceback' clean.log 2>/dev/null | tail -1 | cut -d: -f1 || true)
             if [ -n "$line" ]; then start=$(( line > 40 ? line - 40 : 1 )); sed -n "${start},$((line + 15))p" clean.log | cut -c1-300; else echo 'no error found'; fi
             echo '```'
+            # known bug since 2026-12-04: buildozer picks a pre-release build-tools dir (38.0.0-rc1) and fails "Aidl not found"
+            if [ ! -s buildozer_patches_applied.txt ] && grep -q 'Aidl not found' clean.log 2>/dev/null; then
+              echo '- **hint: "Aidl not found" with no buildozer patch applied: likely the buildozer pre-release build-tools bug; rerun with input buildozer_patches=patches/buildozer/prerelease_build_tools.diff**'
+            fi
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload log + apk
