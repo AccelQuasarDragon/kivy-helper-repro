@@ -1,0 +1,24 @@
+# buildozer: prefer a stable build-tools over a pre-release.
+# Upstream kivy/buildozer master 76bac28545c66bbcc671d49aca553a747d69608e (also release 1.6.0), buildozer/targets/android.py L594.
+# Bug: sdkmanager lists build-tools;38.0.0-rc1 (Dec 4 2026); packaging.version.parse turns it into 38.0.0rc1, buildozer asks sdkmanager for that id,
+# nothing installs, then 'Aidl not found'. Regression of PR #653 (2018), whose fix lived in the vendored libs dropped by commit 6d3aa54.
+# Applied by build.yml input buildozer_patches (git apply in the image's site-packages).
+# git apply ignores this text before the first "diff --git" line.
+
+diff --git a/buildozer/targets/android.py b/buildozer/targets/android.py
+--- a/buildozer/targets/android.py
++++ b/buildozer/targets/android.py
+@@ -591,7 +591,12 @@ class TargetAndroid(Target):
+         if not available_v_build_tools:
+             self.logger.error('Did not find any build tools available to download')
+ 
+-        latest_v_build_tools = sorted(available_v_build_tools)[-1]
++        # prefer stable: a pre-release (e.g. build-tools;38.0.0-rc1) parses to
++        # 38.0.0rc1, which is not a valid sdkmanager package id (aidl not found)
++        stable_v_build_tools = [v for v in available_v_build_tools
++                                if not v.is_prerelease]
++        latest_v_build_tools = sorted(
++            stable_v_build_tools or available_v_build_tools)[-1]
+         if latest_v_build_tools > installed_v_build_tools:
+             if not skip_upd:
+                 self._android_update_sdk(f"build-tools;{latest_v_build_tools}")

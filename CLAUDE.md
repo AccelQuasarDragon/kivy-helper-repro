@@ -19,7 +19,7 @@ One reusable workflow, not one repo per question.
   facts + optional x86_64 emulator run (taps, screenshots, our runner's logcat); builds via build.yml
   (`workflow_call`); screenshots go to the orphan branch `shots`. Helpers: `tools/apk_pkgs.py`,
   `tools/emu_run.sh`, `tools/contact_sheet.py`. Test app: `stub_kivymd/` (+ its `spec_overrides.txt`).
-- `patches/<app>/*.diff`: diffs applied by build.yml input `patches` (header = what + upstream commit; docs/inspect.md).
+- `patches/<app>/*.diff`: diffs applied by build.yml input `patches` (header = what + upstream commit; docs/inspect.md); `patches/buildozer/*.diff` = diffs to the image's buildozer, build.yml input `buildozer_patches`.
 - `patches/controlp/bisect_toggles.diff` + `tools/controlp_bisect.py`: controlP top-down bisect (groups of their UI off via `app_config`; prints matrix / gate / devicelab JSON); docs/bisect.md. `tools/ripple_runtime_check.py`: desktop Kivy check of its ripple toggles (needs a display).
 - `tools/fakes/*.py`: stdlib fake devices, inspect.yml input `sidecar` + `adb_reverse` (docs/inspect.md).
 - `.github/workflows/devicelab.yml` + `docs/devicelab.md`: real phone on Firebase Test Lab (keyless login; redacts +
