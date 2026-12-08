@@ -72,6 +72,7 @@ The shots job downloads the name the inspect job outputs, so a re-run in a later
 | image | buildozer container image (empty = build.yml's default, `ghcr.io/kivy/buildozer:latest`) |
 | fail_on_death | true = the inspect job FAILS at its last step (after the artifact upload; the shots job still publishes) when the verdict is `APP DIED` or `APP NOT INSTALLED`; default false (stays green) |
 | patches | build only: diffs of THIS repo applied to the source before the build, `;` separated, each `patches/<name>.diff` (below) |
+| buildozer_patches | build only: diffs of THIS repo applied to the buildozer inside the image (build.yml's derived image), same path rules as `patches`; e.g. `patches/buildozer/prerelease_build_tools.diff`, needed for cold builds while buildozer picks pre-release build-tools ("Aidl not found"; the build summary prints this hint) |
 | sidecar | a fake device started on the runner before the app: `tools/fakes/<name>.py` (below); empty = none |
 | adb_reverse | ports forwarded device -> runner before launch, `;` separated, each 1-65535 (e.g. `8102;18080`); empty = none |
 
