@@ -50,6 +50,9 @@ on:
       patches:
         description: 'Diffs of THIS repo applied (git apply) to the built source before the spec, ; separated (patches/<...>.diff)'
         default: ''
+      buildozer_patches:
+        description: 'Diffs of THIS repo applied (git apply) to the buildozer installed in the image, ; separated (patches/<...>.diff), e.g. patches/buildozer/prerelease_build_tools.diff'
+        default: ''
       command:
         description: 'buildozer command'
         default: 'android debug'
@@ -77,6 +80,7 @@ on:
       extra: {type: string, default: ''}
       app_config: {type: string, default: ''}
       patches: {type: string, default: ''}
+      buildozer_patches: {type: string, default: ''}
       command: {type: string, default: 'android debug'}
       cache: {type: string, default: 'off'}
       apk_cache: {type: boolean, default: false}
@@ -117,6 +121,7 @@ jobs:
       EXTRA: ${{ inputs.extra }}
       APP_CONFIG: ${{ inputs.app_config }}
       PATCHES: ${{ inputs.patches }}
+      BUILDOZER_PATCHES: ${{ inputs.buildozer_patches }}
       COMMAND: ${{ inputs.command }}
       CACHE: ${{ inputs.cache }}
       APK_CACHE: ${{ inputs.apk_cache }}
@@ -140,6 +145,50 @@ jobs:
           docker pull "$IMAGE"
           echo "IMAGE_DIGEST=$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE" | tr -d '\r\n')" >> "$GITHUB_ENV"
           echo "HOST_ARCH=$(uname -m)" >> "$GITHUB_ENV"
+          echo "BUILD_IMAGE=$IMAGE" >> "$GITHUB_ENV"
+
+      # buildozer_patches: each a diff in THIS repo (patches/...diff), applied in order with git apply in
+      # the image's buildozer site-packages via a local docker build (bz-patched:local). IMAGE_DIGEST stays
+      # the base image's. BZ_PATCH_ID (hash of the path + sha256 list) joins the cache keys;
+      # buildozer_patches_applied.txt feeds the summary. Any failure fails the run.
+      - name: Patch buildozer in the image
+        run: |
+          : > buildozer_patches_applied.txt; : > bz_requested.txt
+          echo "BZ_PATCH_ID=none" >> "$GITHUB_ENV"
+          [ -n "$BUILDOZER_PATCHES" ] || { echo 'no buildozer patches'; exit 0; }
+          ctx=$(mktemp -d)
+          IFS=';' read -r -a list <<< "$BUILDOZER_PATCHES"
+          n=0
+          for p in "${list[@]}"; do
+            p=$(printf '%s' "$p" | tr -d '[:space:]')
+            [ -n "$p" ] || continue
+            case "$p" in *..*) echo "::error::bad buildozer patch path (..): $p"; exit 1;; esac
+            [[ "$p" =~ ^patches/[A-Za-z0-9._/-]+\.diff$ ]] || { echo "::error::bad buildozer patch path (want patches/<name>.diff): $p"; exit 1; }
+            [ -f "$p" ] || { echo "::error::no such buildozer patch in this repo: $p"; exit 1; }
+            n=$((n + 1))
+            sha=$(sha256sum "$p" | cut -c1-64)
+            echo "buildozer patch $n: $p (sha256 $sha)"
+            cp "$p" "$ctx/$(printf '%02d' "$n")_$(basename "$p")"
+            echo "$p $sha" >> bz_requested.txt
+          done
+          [ "$n" -gt 0 ] || { echo 'no buildozer patches'; exit 0; }
+          base_user=$(docker inspect --format '{{.Config.User}}' "$IMAGE" | tr -d '\r\n')
+          echo "base image user: '${base_user}'"
+          {
+            echo 'ARG BASE'
+            echo 'FROM ${BASE}'
+            echo 'USER root'
+            echo 'COPY *.diff /tmp/bzp/'
+            # the image's PATH puts its venv first, so python3 = the buildozer that runs the build
+            echo 'RUN set -e; sp=$(python3 -c '"'"'import buildozer,os;print(os.path.dirname(os.path.dirname(buildozer.__file__)))'"'"'); echo "site-packages: $sp"; cd "$sp"; for d in $(ls /tmp/bzp/*.diff | sort); do echo "git apply $d"; git apply --verbose "$d"; done; rm -rf /tmp/bzp'
+            [ -z "$base_user" ] || echo "USER $base_user"
+          } > "$ctx/Dockerfile"
+          cat "$ctx/Dockerfile"
+          docker build --build-arg BASE="$IMAGE" -t bz-patched:local "$ctx" || { echo "::error::buildozer patch (docker build / git apply) failed"; exit 1; }
+          mv bz_requested.txt buildozer_patches_applied.txt  # only after the build: a failed build lists nothing as applied
+          echo "BUILD_IMAGE=bz-patched:local" >> "$GITHUB_ENV"
+          echo "BZ_PATCH_ID=$(sha256sum buildozer_patches_applied.txt | cut -c1-16)" >> "$GITHUB_ENV"
+          echo "$n buildozer patch(es) applied"
 
       # SRC_ID = what was built: repo@resolved-sha:app, or local:<app>:<hash of its tracked files>.
       - name: Resolve source
@@ -196,9 +245,9 @@ jobs:
         if: inputs.cache != 'off' || inputs.apk_cache
         run: |
           h() { printf '%s|' "$@" | sha256sum | cut -c1-16; }
-          echo "sdk=bz-sdk-$RUNNER_OS-$RUNNER_ARCH-$(h "$IMAGE_DIGEST" "$EXTRA")" >> "$GITHUB_OUTPUT"
-          echo "full=bz-full-$RUNNER_OS-$RUNNER_ARCH-$(h "$IMAGE_DIGEST" "$EXTRA" "$ARCHS" "$ADD_ARCHS" "$P4A_BRANCH" "$REQUIREMENTS" "$SRC_ID" "$APP_CONFIG" "$PATCH_ID")" >> "$GITHUB_OUTPUT"
-          echo "apk=bz-apk-$RUNNER_OS-$RUNNER_ARCH-$(h "$IMAGE_DIGEST" "$SRC_ID" "$REQUIREMENTS" "$P4A_BRANCH" "$ARCHS" "$ADD_ARCHS" "$EXTRA" "$APP_CONFIG" "$COMMAND" "$PATCH_ID")" >> "$GITHUB_OUTPUT"
+          echo "sdk=bz-sdk-$RUNNER_OS-$RUNNER_ARCH-$(h "$IMAGE_DIGEST" "$EXTRA" "$BZ_PATCH_ID")" >> "$GITHUB_OUTPUT"
+          echo "full=bz-full-$RUNNER_OS-$RUNNER_ARCH-$(h "$IMAGE_DIGEST" "$EXTRA" "$ARCHS" "$ADD_ARCHS" "$P4A_BRANCH" "$REQUIREMENTS" "$SRC_ID" "$APP_CONFIG" "$PATCH_ID" "$BZ_PATCH_ID")" >> "$GITHUB_OUTPUT"
+          echo "apk=bz-apk-$RUNNER_OS-$RUNNER_ARCH-$(h "$IMAGE_DIGEST" "$SRC_ID" "$REQUIREMENTS" "$P4A_BRANCH" "$ARCHS" "$ADD_ARCHS" "$EXTRA" "$APP_CONFIG" "$COMMAND" "$PATCH_ID" "$BZ_PATCH_ID")" >> "$GITHUB_OUTPUT"
 
       - name: Restore built APK (apk_cache)
         id: apk_restore
@@ -282,7 +331,7 @@ jobs:
           echo "base spec: $base"
           # one line, no CR / LF: a newline in a GITHUB_ENV value would define more variables
           printf 'BASE_SPEC=%s\n' "$(printf '%s' "$base" | tr -d '\r\n')" >> "$GITHUB_ENV"
-          [[ "$base" != 'buildozer init'* ]] || docker run --rm -v "$PWD/work:/home/user/hostcwd" "$IMAGE" init
+          [[ "$base" != 'buildozer init'* ]] || docker run --rm -v "$PWD/work:/home/user/hostcwd" "$BUILD_IMAGE" init
           sudo chmod -R a+rwX work
           args=()
           if [ -f work/spec_overrides.txt ]; then
@@ -322,7 +371,7 @@ jobs:
             docker run --rm \
               -v "$PWD/cache:/home/user/.buildozer" \
               -v "$PWD/work:/home/user/hostcwd" \
-              "$IMAGE" "${cmd[@]}" 2>&1 | tee build.log || rc=$?
+              "$BUILD_IMAGE" "${cmd[@]}" 2>&1 | tee build.log || rc=$?
             echo "::$token::"
             return "$rc"
           }
@@ -424,6 +473,12 @@ jobs:
             else
               echo "- patches: none"
             fi
+            if [ -s buildozer_patches_applied.txt ]; then
+              echo "- buildozer patches applied (in order, git apply in the image's site-packages):"
+              while read -r p sha; do echo "  - \`$p\` sha256 \`$sha\`"; done < buildozer_patches_applied.txt
+            else
+              echo "- buildozer patches: none"
+            fi
             [ ! -f build_attempt1.log ] || echo '- **build retried once after an HTTP 429 in attempt 1** (build_attempt1.log in the artifact)'
             if [ "$APK_HIT" = 'true' ]; then echo '- build skipped: APK restored from the apk cache'; exit 0; fi
             echo '### pip versions seen'
@@ -450,6 +505,7 @@ jobs:
             build.log
             build_attempt1.log
             patches_applied.txt
+            buildozer_patches_applied.txt
             work/buildozer.spec
             work/bin/*.apk
           retention-days: 14
