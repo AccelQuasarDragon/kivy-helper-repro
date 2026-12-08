@@ -1,0 +1,28 @@
+{
+ "workflow": "inspect.yml",
+ "run_id": "48179896072",
+ "inputs": {
+  "label": "#1900 KIVY3: stub_kivymd showcase, KivyMD fix/kivy-3.0-migration c3a151f + Kivy master 7ba7058 (3.0.0.dev0), p4a develop 9205f9f sdl3 bootstrap (cold, prerelease build-tools patch)",
+  "apk_url": "",
+  "artifact_run": "",
+  "artifact_name": "",
+  "repo": "",
+  "ref": "HEAD",
+  "app": "stub_kivymd",
+  "archs": "",
+  "extra": "android.api=34;p4a.bootstrap=sdl3;p4a.commit=9205f9f4ba8596f55dd2842750b42f3b5729ca2f;requirements=python3,kivy==7ba7058a50f9ec841f002aecc1aeb8500a557dac,https://github.com/kivymd/KivyMD/archive/c3a151f77d93b8960000090cdb84fd5e85b83614.zip,materialyoucolor==3.0.4,asynckivy,asyncgui,pillow,materialshapes,pycairo",
+  "app_config": "",
+  "static_only": "false",
+  "api_level": "35",
+  "profile": "pixel_6",
+  "taps": "540,2000,5;1000,232,8;540,1735,8;540,900,6;540,900,6;1000,232,8;540,1735,8",
+  "launch_wait": "45",
+  "cache": "off",
+  "image": "",
+  "fail_on_death": "false",
+  "patches": "",
+  "buildozer_patches": "patches/buildozer/prerelease_build_tools.diff",
+  "sidecar": "",
+  "adb_reverse": ""
+ }
+}
