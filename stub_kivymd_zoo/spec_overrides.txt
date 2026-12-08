@@ -1,0 +1,16 @@
+# key=value lines applied by build.yml after the base spec, before the form inputs.
+# stub_kivymd_zoo: KivyMD PR #1914 import-cycle attacks (main.py docstring). Same stack as stub_kivymd/spec_overrides.txt
+# (Kivy 2.3.2, p4a develop, materialyoucolor 3.0.4, materialshapes + pycairo), but KivyMD = the PR head 62213ce.
+# A master control build overrides `requirements` from the matrix JSON (KivyMD master 7ae06bb8 zip).
+# The trigger is app_config {"first": "<trigger>"} (build input app_config), one APK per trigger.
+title = StubKivyMDZoo
+package.name = stubkivymdzoo
+package.domain = org.khr
+requirements = python3,kivy==2.3.2,https://github.com/AccelQuasarDragon/KivyMD/archive/62213ceba41ea3a81ce0c17db4fcfb81709066c7.zip,materialyoucolor==3.0.4,asynckivy,asyncgui,pillow,materialshapes,pycairo
+source.include_exts = py,png,jpg,kv,atlas,json
+p4a.branch = develop
+android.api = 35
+android.ndk = 29
+orientation = portrait
+# arm64 for the phones; matrix add_archs / inspect.yml append x86_64 for the emulator
+android.archs = arm64-v8a

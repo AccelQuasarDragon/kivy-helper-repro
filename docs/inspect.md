@@ -7,7 +7,7 @@ For people and for LLMs picking this up later. Workflow: `.github/workflows/insp
 1. **Get an APK** (exactly one source; the `check` job refuses mixes): download `apk_url`, OR take
    the APK artifact of ANOTHER run of this repo (`artifact_run` + `artifact_name`, e.g. a matrix.yml
    build; no rebuild), OR build one through `build.yml` (reused as a `workflow_call`): a public
-   `repo` + `ref`, or an app dir of this repo (`app`, default `stub_kivymd`).
+   `repo` + `ref`, or an app dir of this repo (`app`, default `stub_kivymd`; `stub_kivymd_zoo` = import-cycle triggers, `app_config` `{"first": "t1"}`).
    A build ADDS `x86_64` to the app's `android.archs` (the emulator is x86_64), unless `static_only`.
    With `apk_url` or an artifact, the build inputs (repo, ref, app, archs, extra, app_config, image, cache) must
    stay empty / default (a set one would be silently ignored, so the run fails instead).
