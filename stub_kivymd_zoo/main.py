@@ -30,6 +30,20 @@ MDApp itself loads none of the cycle modules: the pre_trigger line proves it):
     t10 threads              two threads at once: floatlayout-first vs `from kivymd.uix.behaviors import IOSMetaball*`
     t11 purge_reimport       startup, then drop every kivymd.uix.behaviors* + floatlayout from sys.modules (test runner
                              isolation) and import MDFloatLayout first again
+    t12 container_floatlayout from kivymd.uix.floatlayout import IOSMetaballContainer (the new home in fixM / mclean;
+                             KNOWN on trees without it)
+    t13 container_old_path   from kivymd.uix.behaviors import IOSMetaballContainer (the old documented path)
+OLD PATHS (behaviors, behaviors.ios, metaball_behavior . IOSMetaballContainer; used by t2 t9 t10 t13 + identity): on
+mclean they MUST raise ImportError (removed on purpose, never released) = PASS "by design"; if one imports there = FAIL
+(a shim came back). On the other trees they must import. The expectation comes from app_config key "expect" (or env
+ZOO_EXPECT; e.g. "mclean"): the tree= kind must equal it (check tree FAIL otherwise), so a shim that comes back and
+turns the tree line into fixM cannot make the old-path checks expect imports. No expect = the tree= line decides.
+After the screen, on every trigger (each before anything reads metaball_behavior's names through its __getattr__,
+which would cache the name and hide the bug): toggle_cold = the real toggle_state on a hidden container (its isinstance
+needs IOSMetaballContainer inside metaball_behavior); identity = every import path + Factory give one class;
+kvrule = a user `<MDFloatLayout>:` rule reaches IOSMetaballContainer (Kivy semantics).
+Trees (tree= line): master_eager = 7ae06bb8; fix1914 = 62213ce (lazy behaviors); fixM = container in floatlayout.py
++ PEP 562 aliases in the old homes; mclean = container in floatlayout.py, no aliases.
 Taps (1080 wide): ripple button (540, 0.80 * height); metaball active button (756, 0.55 * height).
 Desktop: KIVY_NO_ARGS=1 ZOO_FIRST=t1 ZOO_AUTOTEST=1 (taps by code, then the app stops).
 """
@@ -41,22 +55,35 @@ print(f'STUB ZOO preloaded={PRELOADED}', flush=True)
 
 def _tree_marker():
     # Which KivyMD tree is in the APK, WITHOUT importing kivymd (find_spec of a top-level package runs no code):
-    # only #1914 defines a module __getattr__ in kivymd/uix/behaviors/__init__.py. Master and the fix share _version.py.
+    # fixM + mclean import IOSMetaballBehavior in kivymd/uix/floatlayout.py (master / #1914 never name it there);
+    # a module __getattr__ in kivymd/uix/behaviors/__init__.py = #1914 or fixM (aliases); none = master or mclean.
+    # All trees share _version.py.
     import importlib.util
     import os
-    try:
-        spec = importlib.util.find_spec('kivymd')
-        base = os.path.join(os.path.dirname(spec.origin), 'uix', 'behaviors', '__init__')
-        for path in (base + '.py', base + '.pyc'):  # p4a APKs often ship .pyc only: the name is a constant in it
+
+    def read(*parts):  # p4a APKs often ship .pyc only: names are constants in it
+        base = os.path.join(os.path.dirname(spec.origin), *parts)
+        for path in (base + '.py', base + '.pyc'):
             if os.path.exists(path):
                 with open(path, 'rb') as f:
-                    return ('fix1914' if b'__getattr__' in f.read() else 'master_eager') + f' ({path[-3:]})'
-        return 'unknown(no source)'
+                    return f.read(), path[-3:]
+        return None, None
+
+    try:
+        spec = importlib.util.find_spec('kivymd')
+        flt, ext = read('uix', 'floatlayout')
+        beh, ext2 = read('uix', 'behaviors', '__init__')
+        if flt is None or beh is None:
+            return 'unknown(no source)'
+        moved, alias = b'IOSMetaballBehavior' in flt, b'__getattr__' in beh
+        kind = {(True, True): 'fixM', (True, False): 'mclean', (False, True): 'fix1914', (False, False): 'master_eager'}
+        return f'{kind[moved, alias]} ({ext})'
     except Exception as e:
         return f'unknown({type(e).__name__})'
 
 
-print(f'STUB ZOO tree={_tree_marker()}', flush=True)
+TREE = _tree_marker()
+print(f'STUB ZOO tree={TREE}', flush=True)
 
 import json  # noqa: E402
 import os  # noqa: E402
@@ -69,17 +96,20 @@ LAZY = ('IOSMetaballBehavior', 'IOSMetaballContainer')
 RESULTS = []  # (kind, name, status, reason): the base record; the screen + summary lines are views of it
 
 
-def load_first():
+def load_config():
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'app_config.json')
     try:
         with open(path, encoding='utf-8') as f:
-            first = json.load(f).get('first', '')
+            cfg = json.load(f)
     except (OSError, ValueError):
-        first = ''
-    return os.environ.get('ZOO_FIRST') or first or 't1'
+        cfg = {}
+    return cfg if isinstance(cfg, dict) else {}
 
 
-FIRST = load_first()
+CONFIG = load_config()
+FIRST = os.environ.get('ZOO_FIRST') or CONFIG.get('first', '') or 't1'
+EXPECT = os.environ.get('ZOO_EXPECT') or CONFIG.get('expect', '')  # expected tree kind; '' = trust the tree= line
+OLD_REMOVED = (EXPECT or TREE).startswith('mclean')  # old container paths must raise ImportError (by design)
 
 
 def record(kind, name, status, reason=''):
@@ -99,8 +129,39 @@ def attempt(kind, name, fn, *args):
     return status
 
 
+def check_tree():
+    # the tree= kind is the word before ' (' (e.g. 'mclean (py)'); a mismatch = a different KivyMD than the run claims
+    if not EXPECT:
+        return
+    kind = TREE.split(' ', 1)[0]
+    record('check', 'tree', 'PASS' if kind == EXPECT else 'FAIL', f'tree={TREE} expect={EXPECT}')
+
+
+check_tree()
+
+
 def loaded_cycle():
     return [m for m in CYCLE if m in sys.modules]
+
+
+OLD_HOMES = ('kivymd.uix.behaviors', 'kivymd.uix.behaviors.ios', 'kivymd.uix.behaviors.ios.metaball_behavior')
+
+
+def container_via(modname):
+    """`from <modname> import IOSMetaballContainer` -> (class or None, note). An old home on mclean must raise
+    ImportError: returns (None, 'by design ...'); importing there instead raises AssertionError (= FAIL)."""
+    removed = OLD_REMOVED and modname in OLD_HOMES
+    ns = {}
+    try:
+        exec(f'from {modname} import IOSMetaballContainer', ns)
+    except ImportError as e:
+        if removed and 'IOSMetaballContainer' in str(e):
+            return None, f'by design: {modname} has no IOSMetaballContainer on mclean (ImportError)'
+        raise
+    if removed:
+        raise AssertionError(f'{modname}.IOSMetaballContainer imports on mclean (a compat shim came back)')
+    cls = ns['IOSMetaballContainer']
+    return cls, f'{modname} -> {cls.__module__}.IOSMetaballContainer'
 
 
 # ---------------------------------------------------------------- triggers -------------------------------------------
@@ -110,8 +171,8 @@ def t1():
 
 
 def t2():
-    from kivymd.uix.behaviors.ios.metaball_behavior import IOSMetaballContainer
-    return 'PASS', f'{IOSMetaballContainer.__module__}'
+    from kivymd.uix.behaviors.ios.metaball_behavior import IOSMetaballBehavior  # noqa: F401 - the module first
+    return 'PASS', container_via('kivymd.uix.behaviors.ios.metaball_behavior')[1]
 
 
 KV_CLASSES = '''
@@ -205,6 +266,12 @@ def t9():
     exec('from kivymd.uix.behaviors import *', star)
     star_has = [n for n in LAZY if n in star]
     has = [hasattr(beh, n) and hasattr(ios, n) for n in LAZY]
+    if OLD_REMOVED:
+        gone = not has[1] and all('IOSMetaballContainer' not in v for v in in_dir.values()) and \
+            'IOSMetaballContainer' not in star_has
+        ok = has[0] and gone and all('IOSMetaballBehavior' in v for v in in_dir.values()) and 'IOSMetaballBehavior' in star_has
+        return ('PASS' if ok else 'FAIL'), (f'mclean: IOSMetaballBehavior visible, IOSMetaballContainer absent by design: '
+                                            f'dir {in_dir}, star {star_has}, hasattr {has}')
     try:
         beh.ZooNoSuchName
         return 'FAIL', 'unknown attribute did not raise AttributeError'
@@ -236,8 +303,8 @@ def t10():
     def b():
         barrier.wait()
         try:
-            from kivymd.uix.behaviors import IOSMetaballBehavior, IOSMetaballContainer  # noqa: F401
-            done['b'] = IOSMetaballContainer.__name__
+            from kivymd.uix.behaviors import IOSMetaballBehavior  # noqa: F401
+            done['b'] = container_via('kivymd.uix.behaviors')[1]
         except Exception as e:  # noqa: BLE001
             errors['b'] = f'{type(e).__name__}: {e}'
 
@@ -257,6 +324,20 @@ def t10():
     return 'PASS', f'both threads imported {done}'
 
 
+def t12():
+    try:
+        from kivymd.uix.floatlayout import IOSMetaballContainer
+    except ImportError as e:
+        if 'IOSMetaballContainer' in str(e) and 'partially initialized' not in str(e):
+            return 'KNOWN', f'this tree has no kivymd.uix.floatlayout.IOSMetaballContainer (only Fix M): {e}'
+        raise
+    return 'PASS', f'{IOSMetaballContainer.__module__}.IOSMetaballContainer'
+
+
+def t13():
+    return 'PASS', container_via('kivymd.uix.behaviors')[1]
+
+
 def t_startup_only():
     from kivymd.app import MDApp  # noqa: F401
     return 'PASS', 'startup via MDApp; the attack runs after the screen is up'
@@ -267,7 +348,7 @@ TRIGGERS = {
     't1': ('import', t1), 't2': ('import', t2), 't3a': ('import', t3a), 't3b': ('import', t3b),
     't3c': ('build', t3c), 't4a': ('import', t4a), 't4b': ('import', t4b), 't5a': ('import', t5a),
     't5b': ('build', t5b), 't7': ('import', t7), 't8': ('import', t_startup_only), 't9': ('import', t9),
-    't10': ('import', t10), 't11': ('import', t_startup_only),
+    't10': ('import', t10), 't11': ('import', t_startup_only), 't12': ('import', t12), 't13': ('import', t13),
 }
 
 
@@ -377,49 +458,117 @@ MDScreenManager:
 
 
 # ---------------------------------------------------------------- after-startup checks -------------------------------
+MB = 'kivymd.uix.behaviors.ios.metaball_behavior'
+
+
+def defining(name):
+    """(class, module name) where `name` is DEFINED, read with vars(): never metaball_behavior's __getattr__ (Fix M),
+    which would cache the name in its globals and hide a missing bare global (a_toggle_cold)."""
+    import kivymd.uix.floatlayout as flt
+    mb = sys.modules[MB]
+    for mod in (flt, mb):
+        cls = vars(mod).get(name)
+        if cls is not None and cls.__module__ == mod.__name__:
+            return cls, mod.__name__
+    raise LookupError(f'{name} defined in neither {flt.__name__} nor {MB}')
+
+
+def a_toggle_cold():
+    # the REAL toggle_state on a hidden, unparented container whose opacity is 0: it evaluates
+    # isinstance(sender.parent, IOSMetaballContainer) inside metaball_behavior, then returns False (no animation).
+    # Fix M without a local import there = NameError (PEP 562 __getattr__ never serves a module's own bare globals).
+    import types
+    from kivy.factory import Factory
+    w = Factory.IOSMetaballContainer(opacity=0)
+    try:
+        res = w.toggle_state(sender=types.SimpleNamespace(opacity=1.0, parent=w))
+    finally:
+        Clock.unschedule(w._update_shader_uniforms)
+        Clock.unschedule(w._setup_metaball_shader_owner)
+    return ('PASS', 'toggle_state isinstance check ran (returned False)') if res is False else (
+        'FAIL', f'toggle_state returned {res!r}, expected False')
+
+
 def a_identity():
     import kivymd.uix.behaviors as beh
     import kivymd.uix.behaviors.ios as ios
-    import kivymd.uix.behaviors.ios.metaball_behavior as mb
+    import kivymd.uix.floatlayout as flt
     from kivy.factory import Factory
-    from kivymd.uix.floatlayout import MDFloatLayout
     bad = []
-    for mod in (beh, ios):
-        for n in LAZY:
-            if getattr(mod, n) is not getattr(mb, n):
-                bad.append(f'{mod.__name__}.{n} is not metaball_behavior.{n}')
+    home = {}
+    for n in LAZY:
+        cls, where = defining(n)
+        home[n] = where
+        paths = [beh, ios] + ([flt] if where == flt.__name__ else [])
+        if n == 'IOSMetaballContainer' and OLD_REMOVED:
+            for mod in (beh, ios, sys.modules[MB]):
+                container_via(mod.__name__)  # raises AssertionError if a shim came back
+            paths = [flt]
+        for mod in paths:
+            if getattr(mod, n) is not cls:
+                bad.append(f'{mod.__name__}.{n} is not {where}.{n}')
             if n not in vars(mod):
                 bad.append(f'{n} not cached in vars({mod.__name__})')
-    if Factory.get('IOSMetaballContainer') is not mb.IOSMetaballContainer:
+        if n in vars(sys.modules[MB]) and vars(sys.modules[MB])[n] is not cls:
+            bad.append(f'metaball_behavior.{n} is another class')
+    cont = defining('IOSMetaballContainer')[0]
+    if Factory.get('IOSMetaballContainer') is not cont:
         bad.append('Factory IOSMetaballContainer is another class')
-    if MDFloatLayout not in mb.IOSMetaballContainer.__mro__:
+    if flt.MDFloatLayout not in cont.__mro__:
         bad.append('IOSMetaballContainer is not a subclass of the loaded MDFloatLayout (isinstance + <MDFloatLayout> kv rules change)')
-    origin = os.path.basename(getattr(mb, '__file__', '') or '?')
-    return ('FAIL', '; '.join(bad)) if bad else ('PASS', f'names = metaball_behavior objects, cached, Factory + MRO ok ({origin})')
+    if defining('IOSMetaballBehavior')[0] not in cont.__mro__:
+        bad.append('IOSMetaballContainer does not inherit the loaded IOSMetaballBehavior')
+    return ('FAIL', '; '.join(bad)) if bad else ('PASS', f'all paths + Factory = one class each, MRO ok (homes {home})'
+                                                 + ('; old container paths raise ImportError by design' if OLD_REMOVED else ''))
+
+
+def a_kvrule(widget):
+    # Kivy semantics: a user rule on a base class reaches every subclass instance (selector match walks the MRO)
+    Builder.load_string('<MDFloatLayout>:\n    opacity: self.opacity\n', filename='zoo_kvrule.kv')
+    try:
+        hit = any(getattr(r.ctx, 'filename', None) == 'zoo_kvrule.kv' for r in Builder.match(widget))
+    finally:
+        Builder.unload_file('zoo_kvrule.kv')
+    return ('PASS', f'<MDFloatLayout> rule matches {type(widget).__name__}') if hit else (
+        'FAIL', f'<MDFloatLayout> rule does not reach {type(widget).__name__}')
 
 
 def a_reload():
     import importlib
     import kivymd.uix.behaviors as beh
     import kivymd.uix.behaviors.ios as ios
-    old = beh.IOSMetaballContainer
+    names = [n for n in LAZY if not (OLD_REMOVED and n == 'IOSMetaballContainer')]
+    old = {n: getattr(beh, n) for n in names}
     importlib.reload(beh)
     importlib.reload(ios)
-    if beh.IOSMetaballContainer is not ios.IOSMetaballContainer or beh.IOSMetaballContainer is not old:
-        return 'FAIL', 'after reload(behaviors, ios) the names changed or differ'
-    return 'PASS', 'reload(behaviors) + reload(behaviors.ios): names still resolve, same objects'
+    if any(getattr(beh, n) is not getattr(ios, n) or getattr(beh, n) is not old[n] for n in names):
+        return 'FAIL', f'after reload(behaviors, ios) the names {names} changed or differ'
+    return 'PASS', f'reload(behaviors) + reload(behaviors.ios): {names} still resolve, same objects'
 
 
 def a_reload_metaball():
+    # reload the module that DEFINES each class (Fix M: the container lives in floatlayout, so reloading
+    # metaball_behavior alone redefines only IOSMetaballBehavior), then: do the package names follow?
     import importlib
     import kivymd.uix.behaviors as beh
-    import kivymd.uix.behaviors.ios.metaball_behavior as mb
-    old = mb.IOSMetaballContainer
-    importlib.reload(mb)
-    stale = beh.IOSMetaballContainer is old and mb.IOSMetaballContainer is not old
-    return 'KNOWN' if stale else 'PASS', (
-        'reload(metaball_behavior): behaviors.IOSMetaballContainer stays the OLD class (from-import copy; '
-        'same on master)' if stale else 'reload(metaball_behavior): names follow the new class')
+    notes, stale = [], False
+    old = {n: defining(n) for n in LAZY}
+    for where in dict.fromkeys(w for _, w in old.values()):  # metaball_behavior first, then floatlayout (Fix M)
+        importlib.reload(sys.modules[where])
+    for n, (cls, where) in old.items():
+        new = defining(n)[0]
+        if OLD_REMOVED and n == 'IOSMetaballContainer':
+            notes.append(f'{n} ({where}) replaced={new is not cls} (no package alias on mclean)')
+            continue
+        follows = getattr(beh, n) is new
+        stale |= not follows
+        notes.append(f'{n} ({where}) replaced={new is not cls} behaviors.{n} follows={follows}')
+    cont = defining('IOSMetaballContainer')[0]
+    base_new = defining('IOSMetaballBehavior')[0] in cont.__mro__
+    notes.append(f'container inherits the new behavior={base_new}')
+    return ('KNOWN' if stale or not base_new else 'PASS'), (
+        'reload of the defining module(s): ' + '; '.join(notes) + (' (stale package names: from-import copy / '
+        'globals() cache; KNOWN on every tree)' if stale else ''))
 
 
 def a_purge():
@@ -450,7 +599,9 @@ class ZooApp(BaseApp):
         if SURVIVED and BaseApp is not App:
             ok = attempt('after', 'screen', self.make_screen)
             if ok == 'PASS':
+                attempt('after', 'toggle_cold', a_toggle_cold)  # FIRST: nothing below reads metaball_behavior's __getattr__
                 attempt('after', 'identity', a_identity)
+                attempt('after', 'kvrule', a_kvrule, self.zids.balls)
                 Clock.schedule_once(self.after_up, 2)
                 if os.environ.get('ZOO_AUTOTEST'):
                     Clock.schedule_once(self.autotest, 4)
