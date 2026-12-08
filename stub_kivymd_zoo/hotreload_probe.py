@@ -1,8 +1,9 @@
 """DESKTOP-ONLY probe (no APK): does a hot reloader's reload path break the KivyMD PR #1914 lazy metaball names?
 
 Run once per case in a FRESH process, against the KivyMD tree under test (e.g. PYTHONPATH=<a kivymd checkout>):
-    KIVY_NO_ARGS=1 python hotreload_probe.py T1|T2|T3
-  T1  KivyMD's own hot reload (kivymd/tools/hotreload/app.py MDApp._reload_py) on metaball_behavior.py:
+    KIVY_NO_ARGS=1 python hotreload_probe.py T1|T1b|T2|T3
+  T1  KivyMD's own hot reload (kivymd/tools/hotreload/app.py MDApp._reload_py) on the file that DEFINES
+      IOSMetaballContainer (metaball_behavior.py; Fix M: floatlayout.py; T1b = metaball_behavior.py when they differ):
       Factory.unregister_from_filename(file), drop every Factory entry of that module
       (_unregister_factory_from_module, copied below), importlib.reload(the module).
       (The realistic case: kivymd vendored inside the project folder; only that file is reloaded.)
@@ -10,7 +11,8 @@ Run once per case in a FRESH process, against the KivyMD tree under test (e.g. P
       relative to the app root (_filename_to_module), which is not in sys.modules, so nothing is reloaded.
   T3  Kivy Reloader's Android path: every .py under the app root reloaded top-down (package __init__ files
       included), MODULE_RELOAD_PASSES = 2, each with the same Factory unregister:
-      kivymd.uix.behaviors, kivymd.uix.behaviors.ios, kivymd.uix.behaviors.ios.metaball_behavior, twice.
+      kivymd.uix.behaviors, kivymd.uix.behaviors.ios, kivymd.uix.behaviors.ios.metaball_behavior
+      (+ kivymd.uix.floatlayout when it defines the container: Fix M; it sorts after behaviors/), twice.
 Each case prints `HOTRELOAD <case> <check> PASS|FAIL|KNOWN|INFO <note>`; checks after the reload:
   rebind_<pkg>.<name>  the package name is the NEW metaball_behavior class (stale = the old class kept)
   kv_resolve           Factory.get + kv `IOSMetaballContainer:` build an instance, and of which class (new / old)
@@ -46,7 +48,12 @@ def unregister_factory_from_module(module):
         del Factory.classes[name]
 
 
-GENERATIONS = []  # IOSMetaballContainer class after the first import (gen0) and after each metaball reload
+GENERATIONS = []  # IOSMetaballContainer class after the first import (gen0) and after each reload of its module
+CMOD = MB  # the module that defines IOSMetaballContainer (set in main(); Fix M: kivymd.uix.floatlayout)
+
+
+def container():
+    return vars(sys.modules[CMOD])['IOSMetaballContainer']  # vars(): never a PEP 562 __getattr__ alias
 
 
 def reload_like_reloader(module):
@@ -55,8 +62,8 @@ def reload_like_reloader(module):
     Factory.unregister_from_filename(filename)
     unregister_factory_from_module(module)
     importlib.reload(sys.modules[module])
-    if module == MB:
-        GENERATIONS.append(sys.modules[MB].IOSMetaballContainer)
+    if module == CMOD:
+        GENERATIONS.append(container())
 
 
 def gen(cls):
@@ -75,28 +82,42 @@ def running_app():
 
 def use_metaball():
     import kivymd  # noqa: F401
-    from kivymd.uix.behaviors import IOSMetaballBehavior, IOSMetaballContainer  # noqa: F401
-    from kivymd.uix.behaviors.ios import IOSMetaballContainer as c2  # noqa: F401
+    import kivymd.uix.behaviors as beh
+    import kivymd.uix.behaviors.ios as ios
+    for mod in (beh, ios):  # every name the package exports (mclean: no IOSMetaballContainer alias)
+        for n in LAZY:
+            hasattr(mod, n)
     Builder.load_string('IOSMetaballContainer:\n')  # the kv path works before the reload
-    GENERATIONS.append(sys.modules[MB].IOSMetaballContainer)
-    return sys.modules[MB].IOSMetaballContainer
+    GENERATIONS.append(container())
+    return container()
 
 
 def check_after(old_container):
-    mb = sys.modules[MB]
-    new = mb.IOSMetaballContainer
-    out('reloaded', 'INFO', f'metaball_behavior class replaced: {new is not old_container}; newest = gen{len(GENERATIONS) - 1}')
+    new = container()
+    newest = {'IOSMetaballContainer': new, 'IOSMetaballBehavior': vars(sys.modules[MB])['IOSMetaballBehavior']}
+    out('reloaded', 'INFO', f'{CMOD} container class replaced: {new is not old_container}; newest = gen{len(GENERATIONS) - 1}'
+        f'; container inherits the newest IOSMetaballBehavior: {newest["IOSMetaballBehavior"] in new.__mro__}')
+    if newest['IOSMetaballBehavior'] not in new.__mro__:
+        out('container_behavior', 'KNOWN', f'IOSMetaballContainer ({CMOD}) still inherits the OLD IOSMetaballBehavior: '
+            'an edit of metaball_behavior.py does not reach the container until its own module reloads')
     for pkg in PKGS:
         mod = sys.modules[pkg]
         for n in LAZY:
+            if not hasattr(mod, n):
+                out(f'rebind_{pkg}.{n}', 'INFO', 'no such name in this tree (mclean: removed by design)')
+                continue
             cur = getattr(mod, n)
             if n == 'IOSMetaballContainer':
                 out(f'generation_{pkg}.{n}', 'INFO', f'points to {gen(cur)}')
-            if cur is getattr(mb, n):
+            if cur is newest[n]:
                 out(f'rebind_{pkg}.{n}', 'PASS', 'is the new class')
             else:
-                out(f'rebind_{pkg}.{n}', 'KNOWN' if CASE == 'T1' else 'FAIL',
-                    'STALE: keeps the old class' + (' (T1: expected, the package is not reloaded)' if CASE == 'T1' else ''))
+                known = {'T1': ' (T1: expected, the package is not reloaded)',
+                         'T1b': ' (T1b: expected, the package is not reloaded)',
+                         'T3': ' (T3: KNOWN on every tree incl. master: top-down reload rebinds the package before'
+                               ' its submodule)'}
+                out(f'rebind_{pkg}.{n}', 'KNOWN' if CASE in known else 'FAIL',
+                    'STALE: keeps the old class' + known.get(CASE, ''))
     entry = Factory.classes.get('IOSMetaballContainer')
     out('factory_entry', 'INFO', 'missing' if entry is None else
         f"module={entry['module']!r} cls={'new' if entry['cls'] is new else ('old' if entry['cls'] is old_container else entry['cls'])}")
@@ -109,12 +130,20 @@ def check_after(old_container):
 
 
 def main():
+    global CMOD
     import kivymd.uix.behaviors as beh
     lazy = '__getattr__' in vars(beh)
-    out('tree', 'INFO', f'behaviors lazy (#1914 style __getattr__): {lazy}')
+    import kivymd.uix.floatlayout as flt
+    CMOD = flt.__name__ if 'IOSMetaballContainer' in vars(flt) else MB  # fixM / mclean vs master / #1914
+    out('tree', 'INFO', f'behaviors lazy (#1914 style __getattr__): {lazy}; container defined in {CMOD}')
     running_app()
     old = use_metaball()
     if CASE == 'T1':
+        reload_like_reloader(CMOD)
+        check_after(old)
+    elif CASE == 'T1b':
+        if CMOD == MB:
+            out('skip', 'INFO', 'container defined in metaball_behavior: T1b = T1')
         reload_like_reloader(MB)
         check_after(old)
     elif CASE == 'T2':
@@ -131,7 +160,7 @@ def main():
         check_after(old)
     elif CASE == 'T3':
         for _ in range(2):  # MODULE_RELOAD_PASSES = 2, top-down order
-            for module in (*PKGS, MB):
+            for module in dict.fromkeys((*PKGS, MB, CMOD)):
                 reload_like_reloader(module)
         check_after(old)
     else:
