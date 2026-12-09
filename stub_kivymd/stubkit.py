@@ -19,7 +19,8 @@ from kivy.graphics.boxshadow import BoxShadow
 from kivy.uix import screenmanager
 
 DEFAULTS = {'shadows': True, 'transition': 'Slide', 'count': True, 'insets': False, 'autotest': 0,
-            'autotest_touch': False, 'variant': 0, 'ui': '', 'extra': '', 'switches': 20}
+            'autotest_touch': False, 'variant': 0, 'ui': '', 'extra': '', 'switches': 20,
+            'k3': '', 'k3app': ''}  # k3 / k3app: KivyMD #1900 on Kivy 3 controls (k3modes.py, k3kivy.py)
 FALSE = {'0', 'false', 'False', 'off', 'no', ''}
 
 
