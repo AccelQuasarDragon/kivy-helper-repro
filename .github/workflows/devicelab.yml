@@ -308,10 +308,16 @@ jobs:
         run: |
           logcat=$(find results -type f -name 'logcat*' | head -1)
           pat='Fatal signal|DEBUG *: |backtrace:|Python for android ended'
+          # a matrix Test Lab refused (daily quota, validation) never ran: NOT RUN + the job fails (green != ran).
+          # Only when no logcat came back: a real logcat always wins.
+          notrun=$(grep -oE '^Reason: TEST_QUOTA_EXCEEDED|Matrix \[[^]]*\] failed during validation' ftl.log 2>/dev/null | head -1 || true)
           if [ -n "$logcat" ]; then
+            notrun=''
             hits=$(grep -cE "$pat" "$logcat" || true)
             if [ "${hits:-0}" != 0 ]; then state="**CRASH** ($hits crash line(s) in logcat: Fatal signal / DEBUG / backtrace / Python for android ended)"
             else state='**APP OK** (no crash line in logcat)'; fi
+          elif [ -n "$notrun" ]; then
+            state="**NOT RUN** (Test Lab refused the matrix: \`$notrun\`; nothing ran on the phone)"
           else
             state="**APP STATE UNKNOWN** (logcat not copied; gcloud exit code $RC; open the Firebase console: Test Lab -> this matrix)"
           fi
@@ -346,6 +352,7 @@ jobs:
           if [ "$rc" != 0 ]; then echo 'privacy scan failed: summary withheld' >> "$GITHUB_STEP_SUMMARY"; exit 1; fi
           cat "$RUNNER_TEMP/summary.md" >> "$GITHUB_STEP_SUMMARY"
           echo "$state"
+          if [ -n "$notrun" ]; then echo "::error::NOT RUN: Test Lab refused the matrix ($notrun)"; exit 1; fi
 
       - name: Redaction failed
         if: always() && (steps.redact.outcome == 'failure' || steps.scan.outcome == 'failure')
