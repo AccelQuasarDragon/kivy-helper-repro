@@ -25,7 +25,7 @@ Until the 3 repo secrets below exist, the workflow does nothing: it prints a lin
 8. So Robo does not tap around the app at random after the scripted steps.
 9. It runs `gcloud firebase test android run --type robo` on `device` / `version`, with `--project`.
 10. It copies the results from Test Lab's default bucket (logcat, screenshots, video) into the run artifact.
-11. Summary, first line: `APP OK` / `CRASH` / `APP STATE UNKNOWN`.
+11. Summary, first line: `APP OK` / `CRASH` / `NOT RUN` (Test Lab refused the matrix, e.g. quota; no logcat; the job fails) / `APP STATE UNKNOWN`.
 12. CRASH = logcat has `Fatal signal`, a `DEBUG` crash dump line, `backtrace:` or `Python for android ended`.
 13. Masked in the log (GitHub `add-mask`): the project id, the service account, the project number (parsed from
     `GCP_WIF_PROVIDER` before any Google step; no `projects/<number>/` in it = the job stops there) and the
