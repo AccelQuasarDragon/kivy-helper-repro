@@ -60,6 +60,12 @@ compiled recipes, build venv). Exact keys only (image digest + inputs + runner a
 Only a cold run is evidence: "reproduced" / "fixed" claims cite a cold run's link, never a warm one.
 Every summary must say which cache level ran and whether it was hit.
 
+## Git Bash path trap (2026-12-08: a cleanup glob copied the whole C drive root, 15 GB)
+Git Bash rewrites absolute POSIX paths passed to Windows programs (`wsl -- gh run download -D /mnt/c/...` gets the Git install folder
+prepended), which leaves a repo folder named "C" + U+F03A that Git Bash shows as C-colon. Download to a WSL home path (`~/...`) or prefix
+`MSYS_NO_PATHCONV=1`. Never glob `C*` in Git Bash (it matches that folder, shown as `C:`, and `C:/` then means the C drive root); remove such a folder from PowerShell:
+`Remove-Item -LiteralPath` + the exact name.
+
 ## Privacy check (before every push)
     uv run --no-project tools/privacy_check.py      # main check: tree + commits; expected "0 hit(s)"
     git fetch -q origin shots && uv run --no-project tools/privacy_check.py --tree origin/shots
