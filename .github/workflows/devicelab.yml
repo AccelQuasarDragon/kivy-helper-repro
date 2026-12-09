@@ -307,14 +307,16 @@ jobs:
           COPIED: ${{ steps.copy.outputs.copied }}
         run: |
           logcat=$(find results -type f -name 'logcat*' | head -1)
-          pat='Fatal signal|DEBUG *: |backtrace:|Python for android ended'
+          # ' F DEBUG +: ' = the crash_dump tag at Fatal level only; a bare 'DEBUG *: ' also hit GEL_DELAYED_EVENT_DEBUG and
+          # Samsung's 'HeimdAllFS: DEBUG:' on clean runs (tests/test_devicelab_crash_pat.py).
+          pat='Fatal signal| F DEBUG +: |backtrace:|Python for android ended| E AndroidRuntime: FATAL EXCEPTION'
           # a matrix Test Lab refused (daily quota, validation) never ran: NOT RUN + the job fails (green != ran).
           # Only when no logcat came back: a real logcat always wins.
           notrun=$(grep -oE '^Reason: TEST_QUOTA_EXCEEDED|Matrix \[[^]]*\] failed during validation' ftl.log 2>/dev/null | head -1 || true)
           if [ -n "$logcat" ]; then
             notrun=''
             hits=$(grep -cE "$pat" "$logcat" || true)
-            if [ "${hits:-0}" != 0 ]; then state="**CRASH** ($hits crash line(s) in logcat: Fatal signal / DEBUG / backtrace / Python for android ended)"
+            if [ "${hits:-0}" != 0 ]; then state="**CRASH** ($hits crash line(s) in logcat: Fatal signal / F DEBUG (crash_dump) / backtrace / Python for android ended / AndroidRuntime FATAL EXCEPTION)"
             else state='**APP OK** (no crash line in logcat)'; fi
           elif [ -n "$notrun" ]; then
             state="**NOT RUN** (Test Lab refused the matrix: \`$notrun\`; nothing ran on the phone)"
