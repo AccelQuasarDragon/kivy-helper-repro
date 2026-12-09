@@ -31,19 +31,23 @@ MDApp itself loads none of the cycle modules: the pre_trigger line proves it):
     t11 purge_reimport       startup, then drop every kivymd.uix.behaviors* + floatlayout from sys.modules (test runner
                              isolation) and import MDFloatLayout first again
     t12 container_floatlayout from kivymd.uix.floatlayout import IOSMetaballContainer (the new home in fixM / mclean;
-                             KNOWN on trees without it)
+                             KNOWN on trees without it, fixD included)
     t13 container_old_path   from kivymd.uix.behaviors import IOSMetaballContainer (the old documented path)
 OLD PATHS (behaviors, behaviors.ios, metaball_behavior . IOSMetaballContainer; used by t2 t9 t10 t13 + identity): on
 mclean they MUST raise ImportError (removed on purpose, never released) = PASS "by design"; if one imports there = FAIL
-(a shim came back). On the other trees they must import. The expectation comes from app_config key "expect" (or env
-ZOO_EXPECT; e.g. "mclean"): the tree= kind must equal it (check tree FAIL otherwise), so a shim that comes back and
-turns the tree line into fixM cannot make the old-path checks expect imports. No expect = the tree= line decides.
+(a shim came back). On the other trees (fixD too) they must import. The expectation comes from app_config key "expect"
+(or env ZOO_EXPECT; e.g. "mclean", "fixD"): the tree= kind must equal it (check tree FAIL otherwise), so a shim that comes
+back and turns the tree line into fixM cannot make the old-path checks expect imports. No expect = the tree= line decides.
 After the screen, on every trigger (each before anything reads metaball_behavior's names through its __getattr__,
 which would cache the name and hide the bug): toggle_cold = the real toggle_state on a hidden container (its isinstance
 needs IOSMetaballContainer inside metaball_behavior); identity = every import path + Factory give one class;
 kvrule = a user `<MDFloatLayout>:` rule reaches IOSMetaballContainer (Kivy semantics).
-Trees (tree= line): master_eager = 7ae06bb8; fix1914 = 62213ce (lazy behaviors); fixM = container in floatlayout.py
-+ PEP 562 aliases in the old homes; mclean = container in floatlayout.py, no aliases.
+NOT A FLOAT LAYOUT (fixD only): the container is built from MDFloatLayout's own bases, so it is not an MDFloatLayout
+subclass. There identity + kvrule report PASS "absent by design" (identity also needs the same bases in the same order);
+a container that IS a subclass / a rule that reaches it on fixD = FAIL (not the Fix D class).
+Trees (tree= line): master_eager = 7ae06bb8 / 231b76c; fix1914 = 62213ce (lazy behaviors); fixM = container in
+floatlayout.py + PEP 562 aliases in the old homes; mclean = container in floatlayout.py, no aliases; fixD = container
+defined in metaball_behavior.py, which does not import kivymd.uix.floatlayout at module level, no aliases anywhere.
 Taps (1080 wide): ripple button (540, 0.80 * height); metaball active button (756, 0.55 * height).
 Desktop: KIVY_NO_ARGS=1 ZOO_FIRST=t1 ZOO_AUTOTEST=1 (taps by code, then the app stops).
 """
@@ -56,10 +60,15 @@ print(f'STUB ZOO preloaded={PRELOADED}', flush=True)
 def _tree_marker():
     # Which KivyMD tree is in the APK, WITHOUT importing kivymd (find_spec of a top-level package runs no code):
     # fixM + mclean import IOSMetaballBehavior in kivymd/uix/floatlayout.py (master / #1914 never name it there);
-    # a module __getattr__ in kivymd/uix/behaviors/__init__.py = #1914 or fixM (aliases); none = master or mclean.
+    # a module __getattr__ in kivymd/uix/behaviors/__init__.py = #1914 or fixM (aliases); none = master, mclean or fixD.
+    # master vs fixD = facts of metaball_behavior's MODULE-LEVEL code object (compiled or unmarshalled, never run):
+    # both define the IOSMetaballContainer class there; master imports kivymd.uix.floatlayout at module level, fixD
+    # does not (and has no module __getattr__). Comments, docstrings and function-local imports cannot fool it.
     # All trees share _version.py.
     import importlib.util
+    import marshal
     import os
+    import types
 
     def read(*parts):  # p4a APKs often ship .pyc only: names are constants in it
         base = os.path.join(os.path.dirname(spec.origin), *parts)
@@ -69,6 +78,19 @@ def _tree_marker():
                     return f.read(), path[-3:]
         return None, None
 
+    def module_facts(data, ext):
+        """(defines the container class, imports kivymd.uix.floatlayout, has __getattr__): module level only.
+        The name MDFloatLayout at module level counts as that import too (a relative `from ...floatlayout import`)."""
+        if ext == 'pyc':  # read() gives '.py' or 'pyc'
+            if data[:4] != importlib.util.MAGIC_NUMBER:
+                raise ValueError('pyc of another Python')
+            code = marshal.loads(data[16:])
+        else:
+            code = compile(data, 'metaball_behavior.py', 'exec', dont_inherit=True)
+        bodies = {c.co_name for c in code.co_consts if isinstance(c, types.CodeType)}
+        return ('IOSMetaballContainer' in bodies and 'IOSMetaballContainer' in code.co_names,
+                'kivymd.uix.floatlayout' in code.co_names or 'MDFloatLayout' in code.co_names, '__getattr__' in bodies)
+
     try:
         spec = importlib.util.find_spec('kivymd')
         flt, ext = read('uix', 'floatlayout')
@@ -76,8 +98,16 @@ def _tree_marker():
         if flt is None or beh is None:
             return 'unknown(no source)'
         moved, alias = b'IOSMetaballBehavior' in flt, b'__getattr__' in beh
-        kind = {(True, True): 'fixM', (True, False): 'mclean', (False, True): 'fix1914', (False, False): 'master_eager'}
-        return f'{kind[moved, alias]} ({ext})'
+        kind = {(True, True): 'fixM', (True, False): 'mclean', (False, True): 'fix1914'}.get((moved, alias))
+        if kind is None:  # container still in metaball_behavior, no aliases: master or fixD
+            mb, ext3 = read('uix', 'behaviors', 'ios', 'metaball_behavior')
+            if mb is None:
+                return 'unknown(no source)'
+            defines, imports_flt, shim = module_facts(mb, ext3)
+            if not defines or shim:
+                return f'unknown(container={defines} floatlayout_import={imports_flt} shim={shim})'
+            kind = 'master_eager' if imports_flt else 'fixD'
+        return f'{kind} ({ext})'
     except Exception as e:
         return f'unknown({type(e).__name__})'
 
@@ -110,6 +140,7 @@ CONFIG = load_config()
 FIRST = os.environ.get('ZOO_FIRST') or CONFIG.get('first', '') or 't1'
 EXPECT = os.environ.get('ZOO_EXPECT') or CONFIG.get('expect', '')  # expected tree kind; '' = trust the tree= line
 OLD_REMOVED = (EXPECT or TREE).startswith('mclean')  # old container paths must raise ImportError (by design)
+NOT_FLOAT = (EXPECT or TREE).startswith('fixD')  # the container must NOT be an MDFloatLayout subclass (by design)
 
 
 def record(kind, name, status, reason=''):
@@ -329,7 +360,7 @@ def t12():
         from kivymd.uix.floatlayout import IOSMetaballContainer
     except ImportError as e:
         if 'IOSMetaballContainer' in str(e) and 'partially initialized' not in str(e):
-            return 'KNOWN', f'this tree has no kivymd.uix.floatlayout.IOSMetaballContainer (only Fix M): {e}'
+            return 'KNOWN', f'this tree has no kivymd.uix.floatlayout.IOSMetaballContainer (only fixM / mclean): {e}'
         raise
     return 'PASS', f'{IOSMetaballContainer.__module__}.IOSMetaballContainer'
 
@@ -514,12 +545,20 @@ def a_identity():
     cont = defining('IOSMetaballContainer')[0]
     if Factory.get('IOSMetaballContainer') is not cont:
         bad.append('Factory IOSMetaballContainer is another class')
-    if flt.MDFloatLayout not in cont.__mro__:
+    is_float = flt.MDFloatLayout in cont.__mro__
+    if NOT_FLOAT:
+        if is_float:
+            bad.append('IOSMetaballContainer is an MDFloatLayout subclass on fixD (not the Fix D class)')
+        elif cont.__mro__[2:] != flt.MDFloatLayout.__mro__[1:]:
+            bad.append("IOSMetaballContainer's bases are not MDFloatLayout's bases in the same order")
+    elif not is_float:
         bad.append('IOSMetaballContainer is not a subclass of the loaded MDFloatLayout (isinstance + <MDFloatLayout> kv rules change)')
     if defining('IOSMetaballBehavior')[0] not in cont.__mro__:
         bad.append('IOSMetaballContainer does not inherit the loaded IOSMetaballBehavior')
     return ('FAIL', '; '.join(bad)) if bad else ('PASS', f'all paths + Factory = one class each, MRO ok (homes {home})'
-                                                 + ('; old container paths raise ImportError by design' if OLD_REMOVED else ''))
+                                                 + ('; old container paths raise ImportError by design' if OLD_REMOVED else '')
+                                                 + ('; issubclass(IOSMetaballContainer, MDFloatLayout) absent by design on fixD, '
+                                                    'same bases in the same order' if NOT_FLOAT else ''))
 
 
 def a_kvrule(widget):
@@ -529,8 +568,12 @@ def a_kvrule(widget):
         hit = any(getattr(r.ctx, 'filename', None) == 'zoo_kvrule.kv' for r in Builder.match(widget))
     finally:
         Builder.unload_file('zoo_kvrule.kv')
-    return ('PASS', f'<MDFloatLayout> rule matches {type(widget).__name__}') if hit else (
-        'FAIL', f'<MDFloatLayout> rule does not reach {type(widget).__name__}')
+    name = type(widget).__name__
+    if NOT_FLOAT:
+        return ('FAIL', f'<MDFloatLayout> rule reaches {name} on fixD (not the Fix D class)') if hit else (
+            'PASS', f'absent by design: <MDFloatLayout> rule does not reach {name} on fixD (not an MDFloatLayout subclass)')
+    return ('PASS', f'<MDFloatLayout> rule matches {name}') if hit else (
+        'FAIL', f'<MDFloatLayout> rule does not reach {name}')
 
 
 def a_reload():
