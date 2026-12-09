@@ -1,0 +1,28 @@
+{
+ "workflow": "inspect.yml",
+ "run_id": "48230035371",
+ "inputs": {
+  "label": "#1900 KIVY3 control k3create emulator, from matrix run 48223386595",
+  "apk_url": "",
+  "artifact_run": "48223386595",
+  "artifact_name": "build-18-k3create-a1",
+  "repo": "",
+  "ref": "HEAD",
+  "app": "",
+  "archs": "",
+  "extra": "",
+  "app_config": "",
+  "static_only": "false",
+  "api_level": "35",
+  "profile": "pixel_6",
+  "taps": "540,2000,5;1000,232,8;540,1735,8;540,900,6;540,900,6;1000,232,8;540,1735,8",
+  "launch_wait": "45",
+  "cache": "off",
+  "image": "",
+  "fail_on_death": "false",
+  "patches": "",
+  "buildozer_patches": "",
+  "sidecar": "",
+  "adb_reverse": ""
+ }
+}
